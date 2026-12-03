@@ -224,6 +224,34 @@ namespace AIPlayground.Tests
             Assert.AreEqual(weapon.MagazineSize, weapon.Ammo);
         }
 
+        [UnityTest]
+        public IEnumerator Sounds_HurtIsThrottled_DeathPlaysOnce()
+        {
+            Teleport(new Vector3(0f, 0f, -27f));
+            yield return null;
+
+            foreach (var target in new[] { _player.Health }.Concat(EnemyAI.Instances.Take(1).Select(e => e.Health)))
+            {
+                var audio = target.GetComponent<HealthAudio>();
+                Assert.IsNotNull(audio, $"{target.name} has no HealthAudio");
+
+                // Two quick hits: one grunt.
+                target.TakeDamage(1f, null);
+                target.TakeDamage(1f, null);
+                Assert.AreEqual(1, audio.HurtSoundsPlayed, $"{target.name}: hurt sounds should be throttled");
+
+                yield return new WaitForSeconds(0.5f);
+                target.TakeDamage(1f, null);
+                Assert.AreEqual(2, audio.HurtSoundsPlayed, $"{target.name}: a later hit should grunt again");
+
+                // The killing hit plays the death sound, not another grunt.
+                yield return new WaitForSeconds(0.5f);
+                target.TakeDamage(target.Max, null);
+                Assert.AreEqual(2, audio.HurtSoundsPlayed);
+                Assert.AreEqual(1, audio.DeathSoundsPlayed, $"{target.name}: death sound should play once");
+            }
+        }
+
         private EnemyAI PlacePlayerInSightOfAnEnemy()
         {
             var team = _player.GetComponent<Team>();
