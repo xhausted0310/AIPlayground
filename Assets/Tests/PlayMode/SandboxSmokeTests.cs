@@ -79,6 +79,45 @@ namespace AIPlayground.Tests
             Assert.That(enemy.Status, Is.EqualTo("Investigate").Or.EqualTo("Chase").Or.EqualTo("Attack"));
         }
 
+        [UnityTest]
+        public IEnumerator Enemy_AnimatesWalkDeathAndRise()
+        {
+            Teleport(new Vector3(0f, 0f, -27f));
+            yield return new WaitForSeconds(1.5f);
+
+            var enemy = EnemyAI.Instances.First();
+            var animator = enemy.GetComponent<EnemyAnimator>();
+            Assert.IsNotNull(animator, "Enemy has no EnemyAnimator");
+            Assert.IsNotNull(animator.Animator.runtimeAnimatorController, "Animator has no controller");
+            Assert.AreEqual(EnemyAnimator.Locomotion, animator.CurrentState);
+
+            // The enemy may be pausing at a waypoint: wait for it to start walking.
+            var walking = false;
+            for (var t = 0f; t < 5f && !walking; t += 0.1f)
+            {
+                yield return new WaitForSeconds(0.1f);
+                walking = animator.Animator.GetFloat(EnemyAnimator.SpeedParameter) > 1f;
+            }
+
+            Assert.IsTrue(walking, "Patrolling enemy should drive the walk blend");
+
+            enemy.Health.TakeDamage(enemy.Health.Max, _player.gameObject);
+            yield return new WaitForSeconds(0.3f);
+            Assert.AreEqual("Dead", enemy.Status);
+            Assert.AreEqual(EnemyAnimator.Death, animator.CurrentState);
+
+            yield return new WaitUntil(() => enemy.IsRising);
+            yield return null;
+            Assert.AreEqual(EnemyAnimator.Rise, animator.CurrentState);
+            Assert.IsFalse(enemy.GetComponent<Collider>().enabled, "Collider stays off while rising");
+
+            yield return new WaitUntil(() => !enemy.IsRising);
+            yield return new WaitForSeconds(0.5f);
+            Assert.AreEqual("Patrol", enemy.Status);
+            Assert.AreEqual(EnemyAnimator.Locomotion, animator.CurrentState);
+            Assert.IsTrue(enemy.GetComponent<Collider>().enabled);
+        }
+
         private EnemyAI PlacePlayerInSightOfAnEnemy()
         {
             var team = _player.GetComponent<Team>();

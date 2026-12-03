@@ -5,7 +5,8 @@
 - **Behavior Tree**: своё лёгкое ядро (Sequence, реактивный Selector, Condition, Action, Wait, декораторы);
 - **Utility AI**: considerations с кривыми отклика, компенсация по IAUS (Dave Mark), инерция выбора;
 - **патрулирование, преследование, расследование шума и укрытие** на NavMesh (`com.unity.ai.navigation`);
-- **восприятие**: конус зрения + line of sight, слух (выстрелы), память о последней позиции цели, оповещение союзников.
+- **восприятие**: конус зрения + line of sight, слух (выстрелы), память о последней позиции цели, оповещение союзников;
+- **анимированные враги**: скелеты-арбалетчики из [KayKit Skeletons](https://kaylousberg.itch.io/kaykit-skeletons) (CC0) с ходьбой, бегом, прицеливанием, выстрелом, перезарядкой, реакцией на попадание, смертью и подъёмом с земли при респавне.
 
 ## Запуск
 
@@ -24,7 +25,7 @@
 | R | перезарядка |
 | F1 | показать/скрыть оценки Utility AI над врагами |
 
-Цвет врага показывает текущее решение: зелёный — патруль, жёлтый — расследование, оранжевый — преследование, красный — атака, синий — укрытие.
+Цвет кольца под врагом показывает текущее решение: зелёный — патруль, жёлтый — расследование, оранжевый — преследование, красный — атака, синий — укрытие.
 
 ## Как устроен ИИ
 
@@ -51,6 +52,22 @@ Utility AI отвечает за то, **что** делать, а ветки Be
 
 **Поиск укрытия** (`CoverFinder`) перебирает точки `CoverPoint`, сгенерированные вокруг препятствий. Каждую точку он прижимает к NavMesh, проверяет рейкастом, что она закрыта от угрозы, и оценивает по длине пути NavMesh, близости к врагу и направлению бега (бег навстречу угрозе штрафуется). Точку можно занять (`TryClaim`), поэтому два бота не прячутся за одной и той же.
 
+## Модели и анимации
+
+Модели скелетов (Rogue и Warrior) и арбалет взяты из пака KayKit Character Pack: Skeletons 1.0 (автор Kay Lousberg, лицензия CC0, см. `Assets/ThirdParty/KayKit_Skeletons/LICENSE.txt`). В FBX уже есть 95 клипов, из них используются:
+
+| Состояние Animator | Клип | Когда |
+|---|---|---|
+| Locomotion (1D blend по `Speed`) | Idle / Walking_A / Running_A | скорость NavMeshAgent |
+| Aim | 2H_Ranged_Aiming | решение Attack |
+| Shoot | 2H_Ranged_Shoot | событие `Weapon.Fired` |
+| Reload | 2H_Ranged_Reload | событие `Weapon.ReloadStarted` |
+| Hit | Hit_A | событие `Health.Damaged` |
+| Death | Death_A | событие `Health.Died` |
+| Rise | Skeletons_Awaken_Floor | респавн: скелет собирается с земли |
+
+ИИ ничего не знает про анимацию. `EnemyAnimator` подписывается на события оружия и здоровья, читает скорость агента и решение мозга и делает cross-fade между состояниями. Animator Controller (`Assets/Animations/Skeleton.controller`) генерирует `EnemyModelSetup` при сборке сцены. Там же арбалет крепится к кости `handslot.r`: его поворот вычисляется в позе прицеливания так, чтобы дуло смотрело вперёд.
+
 ## Структура
 
 ```
@@ -58,10 +75,11 @@ Assets/Scripts/AI/BehaviorTree   ядро BT + UtilitySelector
 Assets/Scripts/AI/Utility        ResponseCurves, Consideration, UtilityAction, UtilityReasoner
 Assets/Scripts/AI/Perception     Sensor (зрение, слух, память)
 Assets/Scripts/AI/Navigation     MoveToNode, CoverPoint, CoverFinder, NavMeshBootstrap
-Assets/Scripts/Enemy             EnemyAI: сборка дерева и utility-оценок
+Assets/Scripts/Enemy             EnemyAI (дерево + utility-оценки), EnemyAnimator
 Assets/Scripts/Gameplay          игрок, оружие (hitscan), здоровье, камера, шум
 Assets/Scripts/DebugTools        IMGUI-оверлей с решениями и оценками
-Assets/Editor                    SandboxSceneBuilder: генерация сцены и запекание NavMesh
+Assets/Editor                    SandboxSceneBuilder (сцена, NavMesh), EnemyModelSetup (импорт, Animator, модели)
+Assets/ThirdParty                модели KayKit (CC0)
 Assets/Tests                     EditMode (BT, Utility) и PlayMode (smoke по сцене) тесты
 ```
 
@@ -74,4 +92,4 @@ Unity.exe -batchmode -projectPath . -runTests -testPlatform EditMode
 Unity.exe -batchmode -projectPath . -runTests -testPlatform PlayMode
 ```
 
-PlayMode-тесты загружают сцену `Sandbox` и проверяют полный цикл: враги стоят на NavMesh и патрулируют, увидев игрока, атакуют, после ранения уходят в укрытие и лечатся, а на звук выстрела идут проверять.
+PlayMode-тесты загружают сцену `Sandbox` и проверяют полный цикл: враги стоят на NavMesh и патрулируют, увидев игрока, атакуют, после ранения уходят в укрытие и лечатся, на звук выстрела идут проверять, а анимации переключаются вслед за ИИ: ходьба → смерть → подъём → патруль.
