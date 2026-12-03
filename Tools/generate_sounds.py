@@ -1,5 +1,5 @@
 """
-Synthesises the sandbox sound effects (crossbow shots and footsteps) into Assets/Audio.
+Synthesises the sandbox sound effects (crossbow shots, footsteps, hits and reloads) into Assets/Audio.
 
 The sounds are generated, not recorded, so they carry no third-party licence.
 Deterministic: the same seed always produces the same files.
@@ -102,6 +102,64 @@ def footstep(rng, variation):
     return 0.9 * heel + 0.8 * scuff + 0.45 * toe + 0.6 * grit
 
 
+def click(rng, t, at, brightness, decay=0.004):
+    """A short mechanical click starting at time `at`."""
+    local = np.maximum(t - at, 0.0)
+    burst = highpass(rng.uniform(-1, 1, t.size), brightness) * envelope(local, 0.0003, decay) * (t >= at)
+    ring = np.sin(2 * np.pi * brightness * 0.9 * local) * envelope(local, 0.0, decay * 1.5) * (t >= at)
+    return burst + 0.4 * ring
+
+
+def body_hit(rng, variation):
+    """Bolt hitting a character: a dull thud with a bony crack (the enemies are skeletons)."""
+    seconds = 0.35
+    t = t_axis(seconds)
+    freq = (120 - 25 * variation) * (1 - 0.4 * t / seconds)
+    thud = np.sin(2 * np.pi * np.cumsum(freq) / RATE) * envelope(t, 0.001, 0.05)
+    crack = bandpass(rng.uniform(-1, 1, t.size), 1200 + 800 * variation, 5000) * envelope(t, 0.0005, 0.012)
+    rattle_t = np.maximum(t - 0.02, 0)
+    rattle = bandpass(rng.uniform(-1, 1, t.size), 900, 3000) * envelope(rattle_t, 0.002, 0.04) * (t > 0.02)
+    rattle *= 0.5 + 0.5 * np.sign(np.sin(2 * np.pi * (38 + 10 * variation) * t))
+    return 1.0 * thud + 0.8 * crack + 0.35 * rattle
+
+
+def surface_hit(rng, variation):
+    """Bolt sticking into a wooden/stone block: sharp tick, resonant knock and a quivering shaft."""
+    seconds = 0.45
+    t = t_axis(seconds)
+    tick = highpass(rng.uniform(-1, 1, t.size), 3000) * envelope(t, 0.0002, 0.003)
+    body_freq = 420 + 160 * variation
+    knock = bandpass(rng.uniform(-1, 1, t.size), body_freq * 0.7, body_freq * 1.6) * envelope(t, 0.0005, 0.03)
+    knock += 0.6 * np.sin(2 * np.pi * body_freq * t) * envelope(t, 0.0005, 0.04)
+    quiver = np.sin(2 * np.pi * (190 + 40 * variation) * t) * (0.5 + 0.5 * np.sin(2 * np.pi * 26 * t))
+    quiver *= envelope(t, 0.01, 0.12)
+    return 0.6 * tick + 1.0 * knock + 0.3 * quiver
+
+
+def reload_start(rng):
+    """Cranking the crossbow: a ratchet of clicks rising in pitch over a creaking string."""
+    seconds = 0.9
+    t = t_axis(seconds)
+    out = np.zeros(t.size)
+    for k, at in enumerate(np.linspace(0.05, 0.75, 7)):
+        out += click(rng, t, at + rng.uniform(-0.01, 0.01), 1800 + 220 * k, decay=0.006) * (0.6 + 0.05 * k)
+    creak_freq = np.linspace(140, 210, t.size)
+    creak = np.sign(np.sin(2 * np.pi * np.cumsum(creak_freq) / RATE)) * rng.uniform(0.6, 1.0, t.size)
+    creak = bandpass(creak, 300, 1500) * envelope(t, 0.15, 0.6) * 0.25
+    return out + creak
+
+
+def reload_end(rng):
+    """Bolt dropping in and the latch locking: two clicks and a short string thrum."""
+    seconds = 0.4
+    t = t_axis(seconds)
+    out = 0.6 * click(rng, t, 0.0, 1400, decay=0.01)
+    out += 1.0 * click(rng, t, 0.09, 2600, decay=0.008)
+    thrum = karplus_strong(rng, 140, seconds, 0.993)
+    thrum = one_pole_lowpass(thrum, 1800) * envelope(np.maximum(t - 0.09, 0), 0.001, 0.08) * (t > 0.09)
+    return out + 0.5 * thrum
+
+
 def normalise(signal, peak):
     signal = signal - np.mean(signal)
     fade = min(len(signal), int(RATE * 0.01))
@@ -127,6 +185,13 @@ def main():
 
     for i, variation in enumerate(np.linspace(0, 1, 5)):
         write_wav(OUT / f"Footstep_{i + 1}.wav", normalise(footstep(rng, variation), 0.8))
+
+    for i, variation in enumerate(np.linspace(0, 1, 3)):
+        write_wav(OUT / f"Hit_Body_{i + 1}.wav", normalise(body_hit(rng, variation), 0.9))
+        write_wav(OUT / f"Hit_Surface_{i + 1}.wav", normalise(surface_hit(rng, variation), 0.75))
+
+    write_wav(OUT / "Reload_Start.wav", normalise(reload_start(rng), 0.7))
+    write_wav(OUT / "Reload_End.wav", normalise(reload_end(rng), 0.75))
 
     print(f"Sounds written to {OUT}")
 
