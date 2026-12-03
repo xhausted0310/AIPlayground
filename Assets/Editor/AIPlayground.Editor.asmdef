@@ -1,0 +1,19 @@
+{
+    "name": "AIPlayground.Editor",
+    "rootNamespace": "AIPlayground.EditorTools",
+    "references": [
+        "AIPlayground",
+        "Unity.AI.Navigation"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
