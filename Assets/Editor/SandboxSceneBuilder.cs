@@ -234,6 +234,7 @@ namespace AIPlayground.EditorTools
             player.AddComponent<PlayerController>();
 
             PlayerModelSetup.Dress(player, GetMaterial("Player", new Color(0.2f, 0.45f, 1f)));
+            SoundSetup.AddPlayerSounds(player);
             return player;
         }
 
@@ -244,10 +245,13 @@ namespace AIPlayground.EditorTools
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = new Color(0.12f, 0.13f, 0.16f);
             camera.fieldOfView = 55f;
-            cameraGo.AddComponent<AudioListener>();
+
+            var listener = new GameObject("Audio Listener").AddComponent<AudioListener>();
+            listener.transform.position = target.position + Vector3.up * 1.6f;
 
             var follow = cameraGo.AddComponent<TopDownCamera>();
             follow.SetTarget(target);
+            follow.SetListener(listener.transform);
             cameraGo.transform.position = target.position + new Vector3(0f, 20f, -12f);
             cameraGo.transform.LookAt(target.position + Vector3.up);
         }
@@ -316,6 +320,7 @@ namespace AIPlayground.EditorTools
             var indicator = EnemyModelSetup.Dress(enemy, variant, SkeletonMaterial(), EyesMaterial(),
                 GetMaterial("Decision Indicator", Color.white));
             ai.Configure(waypoints, indicator);
+            SoundSetup.AddEnemySounds(enemy);
         }
 
         private static Material SkeletonMaterial()
