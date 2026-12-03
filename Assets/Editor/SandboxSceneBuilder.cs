@@ -45,6 +45,7 @@ namespace AIPlayground.EditorTools
 
             var player = CreatePlayer(new Vector3(0f, 0f, -24f));
             CreateCamera(player.transform);
+            EnemyModelSetup.Prepare();
             CreateEnemies();
 
             new GameObject("AI Debug Overlay").AddComponent<AIDebugOverlay>();
@@ -277,11 +278,11 @@ namespace AIPlayground.EditorTools
                     points[p] = waypoint.transform;
                 }
 
-                CreateEnemy($"Enemy {i + 1}", points[0].position, points);
+                CreateEnemy($"Enemy {i + 1}", points[0].position, points, i);
             }
         }
 
-        private static void CreateEnemy(string name, Vector3 position, Transform[] waypoints)
+        private static void CreateEnemy(string name, Vector3 position, Transform[] waypoints, int variant)
         {
             var enemy = new GameObject(name);
             enemy.transform.position = position;
@@ -309,8 +310,29 @@ namespace AIPlayground.EditorTools
             enemy.AddComponent<Sensor>();
             enemy.AddComponent<Team>().id = TeamId.Enemy;
 
-            var body = CreateBody(enemy, GetMaterial("Enemy", Color.white));
-            enemy.AddComponent<EnemyAI>().Configure(waypoints, body);
+            var ai = enemy.AddComponent<EnemyAI>();
+            SetFields(ai, ("riseDuration", EnemyModelSetup.ClipLength(EnemyAnimator.ClipFor(EnemyAnimator.Rise))));
+
+            var indicator = EnemyModelSetup.Dress(enemy, variant, SkeletonMaterial(), EyesMaterial(),
+                GetMaterial("Decision Indicator", Color.white));
+            ai.Configure(waypoints, indicator);
+        }
+
+        private static Material SkeletonMaterial()
+        {
+            var material = GetMaterial("Skeleton", Color.white);
+            material.mainTexture = EnemyModelSetup.Texture;
+            material.SetFloat("_Glossiness", 0.15f);
+            return material;
+        }
+
+        private static Material EyesMaterial()
+        {
+            var material = GetMaterial("Skeleton Eyes", new Color(1f, 0.25f, 0.1f));
+            material.EnableKeyword("_EMISSION");
+            material.SetColor("_EmissionColor", new Color(1f, 0.25f, 0.1f) * 2.5f);
+            material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            return material;
         }
 
         private static Renderer CreateBody(GameObject parent, Material material)
