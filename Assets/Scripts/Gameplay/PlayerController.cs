@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace AIPlayground.Gameplay
@@ -13,11 +14,17 @@ namespace AIPlayground.Gameplay
         public Health Health { get; private set; }
         public Weapon Weapon { get; private set; }
 
+        /// <summary>True while the fire button is held (used by the animation layer).</summary>
+        public bool IsAiming => !Health.IsDead && Input.GetMouseButton(0);
+
+        public event Action Respawned;
+
         private CharacterController _controller;
         private Vector3 _spawnPoint;
         private float _respawnAt;
         private float _verticalVelocity;
         private Renderer[] _renderers;
+        private bool _hasAnimator;
 
         private void Awake()
         {
@@ -25,6 +32,7 @@ namespace AIPlayground.Gameplay
             Health = GetComponent<Health>();
             Weapon = GetComponent<Weapon>();
             _renderers = GetComponentsInChildren<Renderer>();
+            _hasAnimator = GetComponentInChildren<Animator>() != null;
             _spawnPoint = transform.position;
             if (viewCamera == null)
                 viewCamera = Camera.main;
@@ -91,12 +99,18 @@ namespace AIPlayground.Gameplay
             _controller.enabled = true;
             Health.ResetHealth();
             SetVisible(true);
+            Respawned?.Invoke();
         }
 
+        /// <summary>An animated model stays on screen to play its death; the placeholder just disappears.</summary>
         private void SetVisible(bool visible)
         {
-            foreach (var r in _renderers)
-                r.enabled = visible;
+            if (!_hasAnimator)
+            {
+                foreach (var r in _renderers)
+                    r.enabled = visible;
+            }
+
             _controller.enabled = visible;
         }
     }
