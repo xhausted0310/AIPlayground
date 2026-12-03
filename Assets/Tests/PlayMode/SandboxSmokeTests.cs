@@ -190,6 +190,40 @@ namespace AIPlayground.Tests
             Assert.IsTrue(EnemyAI.Instances.Any(e => e.GetComponent<Footsteps>().StepCount > 0), "Patrolling enemies should make steps");
         }
 
+        [UnityTest]
+        public IEnumerator Sounds_HitsDependOnTarget_ReloadPlaysStartAndEnd()
+        {
+            var enemy = PlacePlayerInSightOfAnEnemy();
+            Assert.IsNotNull(enemy, "Could not find a spot where an enemy sees the player");
+            _player.enabled = false;
+            enemy.enabled = false;
+            yield return null;
+
+            var weapon = _player.Weapon;
+            var audio = _player.GetComponent<WeaponAudio>();
+
+            // Into the enemy's chest: a body hit.
+            Assert.IsTrue(weapon.TryFire(enemy.transform.position + Vector3.up * 1.2f));
+            Assert.AreEqual(1, audio.ImpactsPlayed);
+            StringAssert.StartsWith("Hit_Body", audio.LastClip.name);
+
+            // Into the floor in front of the player: a surface hit.
+            yield return new WaitForSeconds(0.3f);
+            var awayFromEnemy = (_player.transform.position - enemy.transform.position).normalized;
+            Assert.IsTrue(weapon.TryFire(_player.transform.position + awayFromEnemy * 2f));
+            Assert.AreEqual(2, audio.ImpactsPlayed);
+            StringAssert.StartsWith("Hit_Surface", audio.LastClip.name);
+
+            // Reload: cranking at the start, the latch when the magazine is full again.
+            weapon.StartReload();
+            Assert.AreEqual(1, audio.ReloadSoundsPlayed);
+            Assert.AreEqual("Reload_Start", audio.LastClip.name);
+            yield return new WaitForSeconds(weapon.ReloadTime + 0.2f);
+            Assert.AreEqual(2, audio.ReloadSoundsPlayed);
+            Assert.AreEqual("Reload_End", audio.LastClip.name);
+            Assert.AreEqual(weapon.MagazineSize, weapon.Ammo);
+        }
+
         private EnemyAI PlacePlayerInSightOfAnEnemy()
         {
             var team = _player.GetComponent<Team>();
