@@ -1,4 +1,6 @@
+using System;
 using UnityEngine;
+using Random = UnityEngine.Random;
 
 namespace AIPlayground.Gameplay
 {
@@ -20,6 +22,10 @@ namespace AIPlayground.Gameplay
         public float AmmoNormalized => (float)Ammo / magazineSize;
         public bool IsReloading => _reloadEnd > 0f;
         public float Range => range;
+        public float ReloadTime => reloadTime;
+
+        public event Action Fired;
+        public event Action ReloadStarted;
 
         private float _nextShot;
         private float _reloadEnd;
@@ -40,9 +46,12 @@ namespace AIPlayground.Gameplay
             if (IsReloading || Ammo == magazineSize)
                 return;
             _reloadEnd = Time.time + reloadTime;
+            ReloadStarted?.Invoke();
         }
 
         public void SetSpread(float degrees) => spread = degrees;
+
+        public void SetMuzzle(Transform point) => muzzle = point;
 
         /// <returns>True if a shot was fired this call.</returns>
         public bool TryFire(Vector3 targetPoint)
@@ -73,6 +82,7 @@ namespace AIPlayground.Gameplay
             }
 
             Tracer.Spawn(origin, end, tracerColor);
+            Fired?.Invoke();
             NoiseSystem.Emit(origin, noiseRadius, gameObject);
 
             if (Ammo == 0)

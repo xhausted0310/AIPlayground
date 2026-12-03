@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using AIPlayground.AI.BehaviorTree;
 using AIPlayground.AI.Navigation;
@@ -6,6 +7,7 @@ using AIPlayground.AI.Utility;
 using AIPlayground.Gameplay;
 using UnityEngine;
 using UnityEngine.AI;
+using Random = UnityEngine.Random;
 
 namespace AIPlayground.Enemy
 {
@@ -13,7 +15,7 @@ namespace AIPlayground.Enemy
     /// Enemy brain. The behavior tree gives the structure:
     ///
     ///   Root (Selector)
-    ///   ├── Dead (Sequence): IsDead → WaitForRespawn
+    ///   ├── Down (Sequence): IsDead or rising → WaitForRespawn → rise
     ///   └── Brain (UtilitySelector) — picks the best scored branch every tick
     ///       ├── Patrol:      MoveTo waypoint → next waypoint → look around
     ///       ├── Investigate: MoveTo last known position → look around → forget
@@ -47,15 +49,22 @@ namespace AIPlayground.Enemy
         [SerializeField] private float healDelay = 1.5f;
         [SerializeField] private float allyAlertRadius = 15f;
         [SerializeField] private float respawnDelay = 8f;
+        [SerializeField, Tooltip("Time the respawn (rise) animation takes before the AI acts again")] private float riseDuration = 2.5f;
 
         [Header("Visuals")]
-        [SerializeField] private Renderer bodyRenderer;
+        [SerializeField, Tooltip("Renderer tinted with the colour of the current decision")] private Renderer stateIndicator;
 
         public UtilitySelector Brain { get; private set; }
         public Sensor Sensor { get; private set; }
         public Health Health { get; private set; }
         public Weapon Weapon { get; private set; }
         public string Status { get; private set; } = "-";
+        public bool IsAiming => Status == "Attack";
+        public bool IsHoldingCover => _holdingCover;
+        public bool IsRising => Time.time < _risingUntil;
+
+        /// <summary>Raised when the enemy comes back after death (start of the rise animation).</summary>
+        public event Action Respawned;
 
         private NavMeshAgent _agent;
         private BehaviorTree _tree;
@@ -66,6 +75,8 @@ namespace AIPlayground.Enemy
         private bool _holdingCover;
         private float _lastDamageTime = float.NegativeInfinity;
         private float _respawnAt;
+        private float _risingUntil;
+        private bool _hasAnimator;
         private bool _wasTargetVisible;
         private float _nextCoverQuery;
         private bool _coverAvailable;
@@ -85,6 +96,7 @@ namespace AIPlayground.Enemy
             Sensor = GetComponent<Sensor>();
             _colliders = GetComponentsInChildren<Collider>();
             _propertyBlock = new MaterialPropertyBlock();
+            _hasAnimator = GetComponentInChildren<Animator>() != null;
             _spawnPosition = transform.position;
             _spawnRotation = transform.rotation;
 
@@ -160,8 +172,8 @@ namespace AIPlayground.Enemy
                 TakeCoverBranch());
 
             return new Selector("Root",
-                new Sequence("Dead",
-                    new Condition("Is dead", () => Health.IsDead),
+                new Sequence("Down",
+                    new Condition("Is dead or rising", () => Health.IsDead || IsRising),
                     new ActionNode("Wait for respawn", WaitForRespawn, OnDeath)),
                 Brain);
         }
@@ -300,23 +312,39 @@ namespace AIPlayground.Enemy
                 _agent.ResetPath();
             _agent.enabled = false;
             SetCollidersEnabled(false);
-            transform.rotation = Quaternion.Euler(90f, transform.eulerAngles.y, 0f);
+
+            // Without an animated model, at least tip the placeholder body over.
+            if (!_hasAnimator)
+                transform.rotation = Quaternion.Euler(90f, transform.eulerAngles.y, 0f);
         }
 
         private NodeState WaitForRespawn()
         {
-            if (Time.time < _respawnAt)
+            if (Health.IsDead)
+            {
+                if (Time.time >= _respawnAt)
+                    Respawn();
+                return NodeState.Running;
+            }
+
+            if (IsRising)
                 return NodeState.Running;
 
-            transform.SetPositionAndRotation(_spawnPosition, _spawnRotation);
             _agent.enabled = true;
-            _agent.Warp(_spawnPosition);
+            _agent.Warp(transform.position);
             SetCollidersEnabled(true);
+            return NodeState.Success;
+        }
+
+        private void Respawn()
+        {
+            transform.SetPositionAndRotation(_spawnPosition, _spawnRotation);
             Health.ResetHealth();
             Weapon.StartReload();
             Sensor.Forget();
             _patrolIndex = 0;
-            return NodeState.Success;
+            _risingUntil = Time.time + (_hasAnimator ? riseDuration : 0f);
+            Respawned?.Invoke();
         }
 
         #endregion
@@ -438,9 +466,9 @@ namespace AIPlayground.Enemy
 
         private void UpdateStatus()
         {
-            Status = Health.IsDead ? "Dead" : Brain.LastAction?.Name ?? "-";
+            Status = Health.IsDead ? "Dead" : IsRising ? "Rising" : Brain.LastAction?.Name ?? "-";
 
-            if (bodyRenderer == null)
+            if (stateIndicator == null)
                 return;
 
             var color = Status switch
@@ -450,13 +478,13 @@ namespace AIPlayground.Enemy
                 "Chase" => new Color(1f, 0.55f, 0.1f),
                 "Attack" => new Color(0.9f, 0.15f, 0.15f),
                 "Take cover" => new Color(0.3f, 0.5f, 1f),
-                "Dead" => new Color(0.3f, 0.3f, 0.3f),
+                "Dead" or "Rising" => new Color(0.3f, 0.3f, 0.3f),
                 _ => Color.white
             };
 
-            bodyRenderer.GetPropertyBlock(_propertyBlock);
+            stateIndicator.GetPropertyBlock(_propertyBlock);
             _propertyBlock.SetColor(ColorId, color);
-            bodyRenderer.SetPropertyBlock(_propertyBlock);
+            stateIndicator.SetPropertyBlock(_propertyBlock);
         }
 
         private void OnDrawGizmos()
@@ -482,10 +510,10 @@ namespace AIPlayground.Enemy
         #endregion
 
         /// <summary>Used by the scene builder.</summary>
-        public void Configure(Transform[] waypoints, Renderer body)
+        public void Configure(Transform[] waypoints, Renderer indicator)
         {
             patrolPoints = waypoints;
-            bodyRenderer = body;
+            stateIndicator = indicator;
         }
     }
 }
