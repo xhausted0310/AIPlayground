@@ -6,7 +6,8 @@
 - **Utility AI**: considerations с кривыми отклика, компенсация по IAUS (Dave Mark), инерция выбора;
 - **патрулирование, преследование, расследование шума и укрытие** на NavMesh (`com.unity.ai.navigation`);
 - **восприятие**: конус зрения + line of sight, слух (выстрелы), память о последней позиции цели, оповещение союзников;
-- **анимированные враги**: скелеты-арбалетчики из [KayKit Skeletons](https://kaylousberg.itch.io/kaykit-skeletons) (CC0) с ходьбой, бегом, прицеливанием, выстрелом, перезарядкой, реакцией на попадание, смертью и подъёмом с земли при респавне.
+- **анимированные враги**: скелеты-арбалетчики из [KayKit Skeletons](https://kaylousberg.itch.io/kaykit-skeletons) (CC0) с ходьбой, бегом, прицеливанием, выстрелом, перезарядкой, реакцией на попадание, смертью и подъёмом с земли при респавне;
+- **анимированный игрок**: Rogue из [KayKit Adventurers](https://kaylousberg.itch.io/kaykit-adventurers) (CC0) с двуручным арбалетом. Ноги бегут/стрейфят/пятятся по направлению движения, а корпус отдельным слоем целится и стреляет туда, куда смотрит мышь.
 
 ## Запуск
 
@@ -68,6 +69,17 @@ Utility AI отвечает за то, **что** делать, а ветки Be
 
 ИИ ничего не знает про анимацию. `EnemyAnimator` подписывается на события оружия и здоровья, читает скорость агента и решение мозга и делает cross-fade между состояниями. Animator Controller (`Assets/Animations/Skeleton.controller`) генерирует `EnemyModelSetup` при сборке сцены. Там же арбалет крепится к кости `handslot.r`: его поворот вычисляется в позе прицеливания так, чтобы дуло смотрело вперёд.
 
+### Игрок
+
+Игрок — Rogue из KayKit Character Pack: Adventurers 1.0 (Kay Lousberg, CC0, `Assets/ThirdParty/KayKit_Adventurers`). Управление twin-stick: игрок бежит в одну сторону, а смотрит и стреляет в другую, поэтому `Assets/Animations/Player.controller` состоит из двух слоёв:
+
+| Слой | Состояния | Чем управляется |
+|---|---|---|
+| Base | Locomotion (2D Freeform Directional по `MoveX`/`MoveZ`: Idle, Running_A, Walking_Backwards, Running_Strafe_Left/Right), Death | скорость CharacterController в локальных осях игрока |
+| UpperBody (AvatarMask от `spine` вверх) | Empty, Aim, Shoot, Reload, Hit | `PlayerAnimator`: вес слоя плавно растёт, пока зажата ЛКМ, идёт перезарядка или игрок получил урон |
+
+Контроллер и маску генерирует `PlayerModelSetup`. Общий код импорта KayKit-моделей и крепления оружия лежит в `KayKitModelUtility`.
+
 ## Структура
 
 ```
@@ -76,10 +88,10 @@ Assets/Scripts/AI/Utility        ResponseCurves, Consideration, UtilityAction, U
 Assets/Scripts/AI/Perception     Sensor (зрение, слух, память)
 Assets/Scripts/AI/Navigation     MoveToNode, CoverPoint, CoverFinder, NavMeshBootstrap
 Assets/Scripts/Enemy             EnemyAI (дерево + utility-оценки), EnemyAnimator
-Assets/Scripts/Gameplay          игрок, оружие (hitscan), здоровье, камера, шум
+Assets/Scripts/Gameplay          игрок и PlayerAnimator, оружие (hitscan), здоровье, камера, шум
 Assets/Scripts/DebugTools        IMGUI-оверлей с решениями и оценками
-Assets/Editor                    SandboxSceneBuilder (сцена, NavMesh), EnemyModelSetup (импорт, Animator, модели)
-Assets/ThirdParty                модели KayKit (CC0)
+Assets/Editor                    SandboxSceneBuilder (сцена, NavMesh), Enemy/PlayerModelSetup (модели, Animator), KayKitModelUtility
+Assets/ThirdParty                модели KayKit Skeletons и Adventurers (CC0)
 Assets/Tests                     EditMode (BT, Utility) и PlayMode (smoke по сцене) тесты
 ```
 
@@ -92,4 +104,4 @@ Unity.exe -batchmode -projectPath . -runTests -testPlatform EditMode
 Unity.exe -batchmode -projectPath . -runTests -testPlatform PlayMode
 ```
 
-PlayMode-тесты загружают сцену `Sandbox` и проверяют полный цикл: враги стоят на NavMesh и патрулируют, увидев игрока, атакуют, после ранения уходят в укрытие и лечатся, на звук выстрела идут проверять, а анимации переключаются вслед за ИИ: ходьба → смерть → подъём → патруль.
+PlayMode-тесты загружают сцену `Sandbox` и проверяют полный цикл: враги стоят на NavMesh и патрулируют, увидев игрока, атакуют, после ранения уходят в укрытие и лечатся, на звук выстрела идут проверять, а анимации переключаются вслед за ИИ: ходьба → смерть → подъём → патруль. У игрока при стрейфе со стрельбой ноги получают `MoveX`, а верхний слой включается.

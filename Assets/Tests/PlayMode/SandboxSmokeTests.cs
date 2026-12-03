@@ -118,6 +118,39 @@ namespace AIPlayground.Tests
             Assert.IsTrue(enemy.GetComponent<Collider>().enabled);
         }
 
+        [UnityTest]
+        public IEnumerator Player_LegsFollowMovement_UpperBodyAimsWhenShooting()
+        {
+            foreach (var enemy in EnemyAI.Instances.ToArray())
+                enemy.gameObject.SetActive(false);
+
+            var animator = _player.GetComponent<PlayerAnimator>();
+            Assert.IsNotNull(animator, "Player has no PlayerAnimator");
+            var controller = _player.GetComponent<CharacterController>();
+            var weapon = _player.GetComponent<Weapon>();
+
+            // Input is not available in batch mode: drive the character directly.
+            _player.enabled = false;
+            yield return null;
+
+            for (var t = 0f; t < 0.6f; t += Time.deltaTime)
+            {
+                controller.Move(_player.transform.right * 6f * Time.deltaTime);
+                weapon.TryFire(_player.transform.position + _player.transform.forward * 10f + Vector3.up * 1.3f);
+                yield return null;
+            }
+
+            Assert.AreEqual(PlayerAnimator.Locomotion, animator.BaseState);
+            Assert.Greater(animator.Animator.GetFloat(PlayerAnimator.MoveXParameter), 4f, "Strafing right should drive MoveX");
+            Assert.Less(Mathf.Abs(animator.Animator.GetFloat(PlayerAnimator.MoveZParameter)), 1f);
+            Assert.Greater(animator.UpperBodyWeight, 0.9f, "Upper body layer should be active while shooting");
+
+            _player.Health.TakeDamage(_player.Health.Max, null);
+            yield return null;
+            Assert.AreEqual(PlayerAnimator.Death, animator.BaseState);
+            Assert.AreEqual(0f, animator.UpperBodyWeight, 1e-3f);
+        }
+
         private EnemyAI PlacePlayerInSightOfAnEnemy()
         {
             var team = _player.GetComponent<Team>();
