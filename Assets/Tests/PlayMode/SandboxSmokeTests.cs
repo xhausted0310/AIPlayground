@@ -151,6 +151,45 @@ namespace AIPlayground.Tests
             Assert.AreEqual(0f, animator.UpperBodyWeight, 1e-3f);
         }
 
+        [UnityTest]
+        public IEnumerator Sounds_FootstepsFollowMovement_ShotsPlayOnFire()
+        {
+            Teleport(new Vector3(0f, 0f, -27f));
+            var playerSteps = _player.GetComponent<Footsteps>();
+            var weaponAudio = _player.GetComponent<WeaponAudio>();
+            Assert.IsNotNull(playerSteps, "Player has no Footsteps");
+            Assert.IsNotNull(weaponAudio, "Player has no WeaponAudio");
+            Assert.IsNotNull(Object.FindFirstObjectByType<AudioListener>(), "Scene has no AudioListener");
+
+            _player.enabled = false;
+            yield return null;
+
+            // Standing still: no steps.
+            var before = playerSteps.StepCount;
+            yield return new WaitForSeconds(0.5f);
+            Assert.AreEqual(before, playerSteps.StepCount, "Standing player should not make steps");
+
+            // Running for a second at 6 m/s with ~1.75 m strides: about three or four steps.
+            var controller = _player.GetComponent<CharacterController>();
+            for (var t = 0f; t < 1f; t += Time.deltaTime)
+            {
+                controller.Move(Vector3.right * 6f * Time.deltaTime);
+                yield return null;
+            }
+
+            var steps = playerSteps.StepCount - before;
+            Assert.That(steps, Is.InRange(2, 5), $"Unexpected step count for a 6 m run: {steps}");
+
+            var weapon = _player.GetComponent<Weapon>();
+            Assert.IsTrue(weapon.TryFire(_player.transform.position + _player.transform.forward * 10f));
+            Assert.AreEqual(1, weaponAudio.ShotsPlayed);
+            Assert.IsNotNull(weaponAudio.LastClip, "Shot sound clip is missing");
+
+            // Patrolling enemies step too.
+            yield return new WaitForSeconds(2f);
+            Assert.IsTrue(EnemyAI.Instances.Any(e => e.GetComponent<Footsteps>().StepCount > 0), "Patrolling enemies should make steps");
+        }
+
         private EnemyAI PlacePlayerInSightOfAnEnemy()
         {
             var team = _player.GetComponent<Team>();

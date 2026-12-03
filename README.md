@@ -80,6 +80,17 @@ Utility AI отвечает за то, **что** делать, а ветки Be
 
 Контроллер и маску генерирует `PlayerModelSetup`. Общий код импорта KayKit-моделей и крепления оружия лежит в `KayKitModelUtility`.
 
+## Звуки
+
+Звуки выстрелов и шагов синтезированы скриптом `Tools/generate_sounds.py` (Python + numpy) и лежат в `Assets/Audio`. Это собственная генерация, поэтому сторонней лицензии у них нет. Чтобы поменять звучание, правьте параметры в скрипте и запустите `python Tools/generate_sounds.py`.
+
+| Звук | Как сделан | Кто проигрывает |
+|---|---|---|
+| `Crossbow_Shot_1..3` | щелчок спуска, звон тетивы (Karplus–Strong), свист болта, глухой удар приклада | `WeaponAudio` на событии `Weapon.Fired`, случайный клип и высота тона |
+| `Footstep_1..5` | удар пятки (затухающий синус) и шорох подошвы (фильтрованный шум) | `Footsteps`: шаг через каждые 1.1–1.75 м пройденного пути, длина шага растёт со скоростью; у скелетов тон выше и громкость ниже |
+
+Шаги считаются по пройденному расстоянию, а не по событиям анимации, поэтому одинаково работают для CharacterController игрока и NavMeshAgent врагов. `AudioListener` вынесен из камеры, которая висит в 20 м над ареной: `TopDownCamera` держит его на уровне головы игрока и поворачивает по камере. Громкость тогда зависит от расстояния до игрока, а лево и право совпадают с экраном.
+
 ## Структура
 
 ```
@@ -88,11 +99,13 @@ Assets/Scripts/AI/Utility        ResponseCurves, Consideration, UtilityAction, U
 Assets/Scripts/AI/Perception     Sensor (зрение, слух, память)
 Assets/Scripts/AI/Navigation     MoveToNode, CoverPoint, CoverFinder, NavMeshBootstrap
 Assets/Scripts/Enemy             EnemyAI (дерево + utility-оценки), EnemyAnimator
-Assets/Scripts/Gameplay          игрок и PlayerAnimator, оружие (hitscan), здоровье, камера, шум
+Assets/Scripts/Gameplay          игрок и PlayerAnimator, оружие (hitscan), здоровье, камера, шум, WeaponAudio, Footsteps
 Assets/Scripts/DebugTools        IMGUI-оверлей с решениями и оценками
-Assets/Editor                    SandboxSceneBuilder (сцена, NavMesh), Enemy/PlayerModelSetup (модели, Animator), KayKitModelUtility
+Assets/Editor                    SandboxSceneBuilder (сцена, NavMesh), Enemy/PlayerModelSetup (модели, Animator), KayKitModelUtility, SoundSetup
+Assets/Audio                     синтезированные звуки выстрелов и шагов
 Assets/ThirdParty                модели KayKit Skeletons и Adventurers (CC0)
 Assets/Tests                     EditMode (BT, Utility) и PlayMode (smoke по сцене) тесты
+Tools/generate_sounds.py         генератор звуков
 ```
 
 ## Тесты
@@ -104,4 +117,4 @@ Unity.exe -batchmode -projectPath . -runTests -testPlatform EditMode
 Unity.exe -batchmode -projectPath . -runTests -testPlatform PlayMode
 ```
 
-PlayMode-тесты загружают сцену `Sandbox` и проверяют полный цикл: враги стоят на NavMesh и патрулируют, увидев игрока, атакуют, после ранения уходят в укрытие и лечатся, на звук выстрела идут проверять, а анимации переключаются вслед за ИИ: ходьба → смерть → подъём → патруль. У игрока при стрейфе со стрельбой ноги получают `MoveX`, а верхний слой включается.
+PlayMode-тесты загружают сцену `Sandbox` и проверяют полный цикл: враги стоят на NavMesh и патрулируют, увидев игрока, атакуют, после ранения уходят в укрытие и лечатся, на звук выстрела идут проверять, а анимации переключаются вслед за ИИ: ходьба → смерть → подъём → патруль. У игрока при стрейфе со стрельбой ноги получают `MoveX`, а верхний слой включается. Звуковой тест проверяет, что стоящий игрок не шагает, за секунду бега делает 2–5 шагов, выстрел проигрывает клип, а патрулирующие враги тоже шагают.
