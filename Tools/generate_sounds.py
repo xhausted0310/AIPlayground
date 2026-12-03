@@ -1,5 +1,5 @@
 """
-Synthesises the sandbox sound effects (crossbow shots, footsteps, hits and reloads) into Assets/Audio.
+Synthesises the sandbox sound effects (crossbow shots, footsteps, hits, reloads, hurt and death) into Assets/Audio.
 
 The sounds are generated, not recorded, so they carry no third-party licence.
 Deterministic: the same seed always produces the same files.
@@ -160,6 +160,95 @@ def reload_end(rng):
     return out + 0.5 * thrum
 
 
+def resonator(signal, frequency, bandwidth):
+    """Two-pole resonant band-pass (a formant). frequency may be a per-sample array."""
+    frequency = np.broadcast_to(np.asarray(frequency, dtype=float), signal.shape)
+    r = np.exp(-np.pi * bandwidth / RATE)
+    out = np.empty_like(signal)
+    y1 = y2 = 0.0
+    for i, (x, f) in enumerate(zip(signal, frequency)):
+        c = 2 * r * np.cos(2 * np.pi * f / RATE)
+        y = (1 - r) * x + c * y1 - r * r * y2
+        out[i] = y
+        y2, y1 = y1, y
+    return out
+
+
+def voice(rng, seconds, pitch, formants, breath=0.15):
+    """
+    Crude vocal sound: a glottal pulse train (pitch contour in Hz per sample) with a little
+    jitter, shaped by formant resonators. formants: list of (frequency or contour, bandwidth, gain).
+    """
+    t = t_axis(seconds)
+    pitch = np.broadcast_to(np.asarray(pitch, dtype=float), t.shape) * (1 + 0.02 * rng.standard_normal(t.size).cumsum() / 300)
+    phase = np.cumsum(pitch) / RATE
+    glottal = (phase % 1.0) ** 3 - 0.25          # sharp-edged pulse, rich in harmonics
+    source = glottal + breath * rng.uniform(-1, 1, t.size)
+    out = np.zeros(t.size)
+    for frequency, bandwidth, gain in formants:
+        out += gain * resonator(source, frequency, bandwidth)
+    return out
+
+
+def player_hurt(rng, variation):
+    """Short pained grunt ("uh!")."""
+    seconds = 0.28
+    t = t_axis(seconds)
+    f0 = (150 + 25 * variation) * (1 - 0.3 * t / seconds)
+    sound = voice(rng, seconds, f0, [(640 + 80 * variation, 90, 1.0), (1190, 120, 0.6), (2390, 180, 0.25)])
+    return sound * envelope(t, 0.012, 0.08)
+
+
+def player_death(rng):
+    """Falling groan ("aaagh") followed by the body hitting the ground."""
+    seconds = 1.3
+    t = t_axis(seconds)
+    f0 = 165 * np.exp(-0.9 * t) + 15 * np.sin(2 * np.pi * 5 * t) * np.exp(-2 * t)
+    f1 = np.linspace(760, 560, t.size)
+    f2 = np.linspace(1150, 950, t.size)
+    groan = voice(rng, seconds, f0, [(f1, 100, 1.0), (f2, 130, 0.55), (2450, 200, 0.2)], breath=0.3)
+    groan *= envelope(t, 0.03, 0.35) * (t < 0.95)
+    fall_t = np.maximum(t - 0.85, 0)
+    fall = np.sin(2 * np.pi * 62 * fall_t) * envelope(fall_t, 0.002, 0.08) * (t > 0.85)
+    fall += 0.5 * bandpass(rng.uniform(-1, 1, t.size), 200, 1500) * envelope(fall_t, 0.002, 0.05) * (t > 0.85)
+    return groan + 0.9 * fall
+
+
+def bone_clicks(rng, t, start, end, count, brightness=(1500, 4500)):
+    """Dry bone-on-bone clicks scattered between start and end."""
+    out = np.zeros(t.size)
+    for at in np.sort(rng.uniform(start, end, count)):
+        out += click(rng, t, at, rng.uniform(*brightness), decay=rng.uniform(0.003, 0.008)) * rng.uniform(0.4, 1.0)
+    return out
+
+
+def skeleton_hurt(rng, variation):
+    """Bones rattling from the impact, with a hollow knock of the ribcage."""
+    seconds = 0.4
+    t = t_axis(seconds)
+    rattle = bone_clicks(rng, t, 0.0, 0.18 + 0.05 * variation, 9 + int(4 * variation))
+    knock = resonator(rng.uniform(-1, 1, t.size) * envelope(t, 0.0005, 0.01), 280 + 60 * variation, 40) * 6
+    hiss = bandpass(rng.uniform(-1, 1, t.size), 1500, 6000) * envelope(t, 0.02, 0.08) * 0.15
+    return rattle + knock + hiss
+
+
+def skeleton_death(rng):
+    """Collapse: a burst of rattling, bones clattering to the floor, the skull rolling to a stop."""
+    seconds = 1.6
+    t = t_axis(seconds)
+    burst = bone_clicks(rng, t, 0.0, 0.25, 16)
+    clatter = bone_clicks(rng, t, 0.35, 0.9, 24, brightness=(900, 3500))
+    for at in (0.38, 0.55, 0.62):
+        local = np.maximum(t - at, 0)
+        clatter += np.sin(2 * np.pi * rng.uniform(70, 110) * local) * envelope(local, 0.002, 0.05) * (t > at) * 0.8
+    roll_t = np.maximum(t - 0.9, 0)
+    roll_rate = 14 * np.exp(-2.5 * roll_t)
+    ticks = np.sin(2 * np.pi * np.cumsum(roll_rate) / RATE) > 0.97
+    roll = bandpass(ticks * rng.uniform(-1, 1, t.size), 800, 3000) * (t > 0.9) * envelope(roll_t, 0.0, 0.4) * 3
+    sigh = bandpass(rng.uniform(-1, 1, t.size), 300, 1200) * envelope(t, 0.05, 0.25) * 0.25
+    return 0.9 * burst + clatter + roll + sigh
+
+
 def normalise(signal, peak):
     signal = signal - np.mean(signal)
     fade = min(len(signal), int(RATE * 0.01))
@@ -192,6 +281,13 @@ def main():
 
     write_wav(OUT / "Reload_Start.wav", normalise(reload_start(rng), 0.7))
     write_wav(OUT / "Reload_End.wav", normalise(reload_end(rng), 0.75))
+
+    for i, variation in enumerate(np.linspace(0, 1, 3)):
+        write_wav(OUT / f"Player_Hurt_{i + 1}.wav", normalise(player_hurt(rng, variation), 0.85))
+        write_wav(OUT / f"Skeleton_Hurt_{i + 1}.wav", normalise(skeleton_hurt(rng, variation), 0.8))
+
+    write_wav(OUT / "Player_Death.wav", normalise(player_death(rng), 0.9))
+    write_wav(OUT / "Skeleton_Death.wav", normalise(skeleton_death(rng), 0.85))
 
     print(f"Sounds written to {OUT}")
 
