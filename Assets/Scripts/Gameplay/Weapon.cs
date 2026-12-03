@@ -26,6 +26,9 @@ namespace AIPlayground.Gameplay
 
         public event Action Fired;
         public event Action ReloadStarted;
+        public event Action Reloaded;
+        /// <summary>The shot hit something: impact point and the damaged target (null for walls and floor).</summary>
+        public event Action<Vector3, Health> Hit;
 
         private float _nextShot;
         private float _reloadEnd;
@@ -38,6 +41,7 @@ namespace AIPlayground.Gameplay
             {
                 Ammo = magazineSize;
                 _reloadEnd = 0f;
+                Reloaded?.Invoke();
             }
         }
 
@@ -73,16 +77,24 @@ namespace AIPlayground.Gameplay
             direction = Quaternion.Euler(Random.Range(-spread, spread) * 0.3f, Random.Range(-spread, spread), 0f) * direction;
 
             var end = origin + direction * range;
+            var hitSomething = false;
+            Health target = null;
             if (Physics.Raycast(origin, direction, out var hit, range, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             {
                 end = hit.point;
+                hitSomething = true;
                 var health = hit.collider.GetComponentInParent<Health>();
                 if (health != null && health.gameObject != gameObject)
+                {
+                    target = health;
                     health.TakeDamage(damage, gameObject);
+                }
             }
 
             Tracer.Spawn(origin, end, tracerColor);
             Fired?.Invoke();
+            if (hitSomething)
+                Hit?.Invoke(end, target);
             NoiseSystem.Emit(origin, noiseRadius, gameObject);
 
             if (Ammo == 0)
