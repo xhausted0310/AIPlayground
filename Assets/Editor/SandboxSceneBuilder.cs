@@ -233,7 +233,7 @@ namespace AIPlayground.EditorTools
             player.AddComponent<Team>().id = TeamId.Player;
             player.AddComponent<PlayerController>();
 
-            CreateBody(player, GetMaterial("Player", new Color(0.2f, 0.45f, 1f)));
+            PlayerModelSetup.Dress(player, GetMaterial("Player", new Color(0.2f, 0.45f, 1f)));
             return player;
         }
 
@@ -335,27 +335,6 @@ namespace AIPlayground.EditorTools
             return material;
         }
 
-        private static Renderer CreateBody(GameObject parent, Material material)
-        {
-            var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            body.name = "Body";
-            Object.DestroyImmediate(body.GetComponent<Collider>());
-            body.transform.SetParent(parent.transform, false);
-            body.transform.localPosition = Vector3.up;
-            var renderer = body.GetComponent<Renderer>();
-            renderer.sharedMaterial = material;
-
-            var visor = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            visor.name = "Visor";
-            Object.DestroyImmediate(visor.GetComponent<Collider>());
-            visor.transform.SetParent(parent.transform, false);
-            visor.transform.localPosition = new Vector3(0f, 1.55f, 0.3f);
-            visor.transform.localScale = new Vector3(0.55f, 0.2f, 0.3f);
-            visor.GetComponent<Renderer>().sharedMaterial = GetMaterial("Visor", new Color(0.1f, 0.1f, 0.12f));
-
-            return renderer;
-        }
-
         #endregion
 
         #region Helpers
@@ -363,7 +342,7 @@ namespace AIPlayground.EditorTools
         private static Vector3 SnapToNavMesh(Vector3 position) =>
             NavMesh.SamplePosition(position, out var hit, 3f, NavMesh.AllAreas) ? hit.position : position;
 
-        private static Material GetMaterial(string name, Color color)
+        internal static Material GetMaterial(string name, Color color)
         {
             if (Materials.TryGetValue(name, out var cached))
                 return cached;
